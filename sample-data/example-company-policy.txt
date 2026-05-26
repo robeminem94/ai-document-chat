@@ -1,0 +1,30 @@
+Example Company Remote Work Policy
+
+Effective Date: January 15, 2026
+
+Purpose
+This policy explains the remote work expectations for Example Company employees. It is intended to support flexibility while maintaining security, accountability, and collaboration.
+
+Eligibility
+Full-time employees may request remote work after completing their first 30 days of employment. Contractors and temporary employees need manager approval before working remotely.
+
+Work Hours
+Employees should be available during core collaboration hours from 10:00 AM to 3:00 PM local time, Monday through Friday. Outside those hours, teams may choose schedules that support their work and customer needs.
+
+Communication Expectations
+Remote employees should keep their calendar up to date, respond to urgent messages within one business hour during core collaboration hours, and attend required team meetings. Important decisions should be documented in the appropriate project workspace.
+
+Security Requirements
+Employees must use company-approved devices, enable multi-factor authentication, and connect through the company VPN when accessing internal systems. Company data may not be stored on personal cloud accounts or unmanaged devices.
+
+Equipment
+Example Company may provide a laptop, monitor, keyboard, and headset for eligible employees. Employees are responsible for keeping equipment secure and returning it when employment ends.
+
+Risks And Warnings
+Employees should avoid working with confidential information in public places where screens or conversations may be observed. Lost or stolen devices must be reported to IT within 24 hours.
+
+Performance
+Remote work does not change performance expectations. Managers will evaluate employees based on outcomes, reliability, quality of work, and collaboration with the team.
+
+Policy Review
+This policy will be reviewed every 12 months. Example Company may update the policy if security requirements, business needs, or legal obligations change.
