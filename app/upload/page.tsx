@@ -7,7 +7,7 @@ export default function UploadPage() {
       <PageHeader
         eyebrow="Document upload"
         title="Upload and process a document"
-        description="Upload a PDF or TXT file, extract text, split it into chunks, and generate embeddings for local vector search."
+        description="Upload a PDF or TXT file, extract text, split it into chunks, and generate OpenAI embeddings for local vector search."
       />
       <div className="mt-8">
         <FileUpload />
