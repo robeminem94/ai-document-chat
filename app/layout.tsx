@@ -34,7 +34,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
                   <Link
                     key={item.href}
                     href={item.href}
-                    className="flex-1 whitespace-nowrap rounded-full px-2 py-2 text-center transition hover:bg-slate-100 hover:text-slate-950 sm:px-4"
+                    className="flex min-h-10 flex-1 items-center justify-center whitespace-nowrap rounded-full px-2 py-2 transition hover:bg-slate-100 hover:text-slate-950 sm:px-4"
                   >
                     {item.label}
                   </Link>
