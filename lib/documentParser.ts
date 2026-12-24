@@ -54,8 +54,7 @@ export async function extractTextFromDocument(file: File): Promise<ParsedDocumen
   const extension = getFileExtension(file.name);
 
   if (extension === "txt") {
-    const text = await file.text();
-    return { text };
+    return { text: decodeText(await file.arrayBuffer()) };
   }
 
   if (extension === "pdf") {
@@ -71,4 +70,18 @@ export async function extractTextFromDocument(file: File): Promise<ParsedDocumen
   }
 
   throw new Error("Unsupported file type. Upload a PDF or TXT file.");
+}
+
+function decodeText(buffer: ArrayBuffer) {
+  const [first, second] = new Uint8Array(buffer);
+
+  if (first === 0xff && second === 0xfe) return new TextDecoder("utf-16le").decode(buffer);
+  if (first === 0xfe && second === 0xff) return new TextDecoder("utf-16be").decode(buffer);
+
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+  } catch {
+    // Not valid UTF-8, so most likely an "ANSI" export from Windows.
+    return new TextDecoder("windows-1252").decode(buffer);
+  }
 }
