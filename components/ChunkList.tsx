@@ -9,12 +9,19 @@ import { ChunkCard } from "./ChunkCard";
 import { EmptyState } from "./EmptyState";
 import { LoadError } from "./LoadError";
 
+type FailedAction = "load" | "reset";
+
+const errorMessages: Record<FailedAction, string> = {
+  load: "The document could not be loaded. Check the connection and try again.",
+  reset: "The document could not be reset. Check the connection and try again.",
+};
+
 export function ChunkList() {
   const [documentInfo, setDocumentInfo] = useState<ProcessedDocument | null>(null);
   const [chunks, setChunks] = useState<PublicDocumentChunk[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [failedAction, setFailedAction] = useState<FailedAction | null>(null);
 
   useEffect(() => {
     void loadChunks();
@@ -33,21 +40,21 @@ export function ChunkList() {
 
   async function loadChunks() {
     setLoading(true);
-    setError("");
+    setFailedAction(null);
 
     try {
       const data = await fetchProcessedDocument();
       setDocumentInfo(data.document);
       setChunks(data.chunks);
     } catch {
-      setError("The document could not be loaded. Check the connection and try again.");
+      setFailedAction("load");
     } finally {
       setLoading(false);
     }
   }
 
   async function resetDocument() {
-    setError("");
+    setFailedAction(null);
 
     try {
       await resetProcessedDocument();
@@ -55,16 +62,24 @@ export function ChunkList() {
       setChunks([]);
       setQuery("");
     } catch {
-      setError("The document could not be reset. Check the connection and try again.");
+      setFailedAction("reset");
     }
   }
+
+  // "Try again" repeats the action that failed, not just a reload.
+  const errorNotice = failedAction ? (
+    <LoadError
+      message={errorMessages[failedAction]}
+      onRetry={() => void (failedAction === "reset" ? resetDocument() : loadChunks())}
+    />
+  ) : null;
 
   if (loading) {
     return <div className="rounded-3xl border border-slate-200 bg-white p-8 shadow-sm">Loading source chunks...</div>;
   }
 
-  if (!documentInfo && error) {
-    return <LoadError message={error} onRetry={() => void loadChunks()} />;
+  if (!documentInfo && errorNotice) {
+    return errorNotice;
   }
 
   if (!documentInfo) {
@@ -80,7 +95,7 @@ export function ChunkList() {
 
   return (
     <div className="space-y-6">
-      {error ? <LoadError message={error} onRetry={() => void loadChunks()} /> : null}
+      {errorNotice}
       <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>

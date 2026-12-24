@@ -10,7 +10,7 @@ export function LoadError({ message, onRetry }: LoadErrorProps) {
       <button
         type="button"
         onClick={onRetry}
-        className="mt-4 rounded-full bg-slate-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
+        className="mt-4 min-h-10 rounded-full bg-slate-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
       >
         Try again
       </button>
