@@ -14,6 +14,7 @@ Rules:
 - Keep answers clear, useful, and written in simple language.
 - Include source snippets that support the answer, copied word for word from the chunk content.
 - Use only chunk IDs from the provided chunks.
+- When you received only part of the document and the question is about the whole document, such as a summary, say that the answer covers only those parts.
 - Confidence should be High only when the sources clearly answer the question.
 - Confidence should be Low when the answer is incomplete, uncertain, or unavailable.
 
@@ -32,7 +33,7 @@ Return valid JSON only in this exact shape:
   "followUpQuestions": [""]
 }`;
 
-export async function generateGroundedAnswer(question: string, relevantChunks: RetrievedChunk[]) {
+export async function generateGroundedAnswer(question: string, relevantChunks: RetrievedChunk[], totalChunks: number) {
   if (relevantChunks.length === 0) {
     return createUnsupportedAnswer();
   }
@@ -50,7 +51,7 @@ export async function generateGroundedAnswer(question: string, relevantChunks: R
       },
       {
         role: "user",
-        content: buildGroundedAnswerPrompt(question, relevantChunks),
+        content: buildGroundedAnswerPrompt(question, relevantChunks, totalChunks),
       },
     ],
   });
@@ -68,7 +69,7 @@ export async function generateGroundedAnswer(question: string, relevantChunks: R
   }
 }
 
-function buildGroundedAnswerPrompt(question: string, relevantChunks: RetrievedChunk[]) {
+function buildGroundedAnswerPrompt(question: string, relevantChunks: RetrievedChunk[], totalChunks: number) {
   const context = relevantChunks
     .map((chunk) => {
       return [
@@ -83,7 +84,7 @@ function buildGroundedAnswerPrompt(question: string, relevantChunks: RetrievedCh
     })
     .join("\n\n---\n\n");
 
-  return `Question:\n${question}\n\nRelevant document chunks:\n${context}`;
+  return `Question:\n${question}\n\nRelevant document chunks (${relevantChunks.length} of ${totalChunks} in the document):\n${context}`;
 }
 
 function normalizeRAGAnswer(parsed: unknown, relevantChunks: RetrievedChunk[]): RAGAnswer {

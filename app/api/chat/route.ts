@@ -6,7 +6,7 @@ import { generateGroundedAnswer } from "@/lib/rag";
 import { takeFromHourlyBudget } from "@/lib/rateLimit";
 import { getSessionId } from "@/lib/session";
 import { getDocumentSession } from "@/lib/storage";
-import { MAX_QUESTION_LENGTH } from "@/lib/types";
+import { MAX_QUESTION_LENGTH, type ChatResponse } from "@/lib/types";
 import { retrieveRelevantChunks } from "@/lib/vectorSearch";
 
 export const runtime = "nodejs";
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
       return errorResponse("The request is too large.", 413);
     }
 
-    const body = parseJson(new TextDecoder().decode(rawBody)) as { question?: unknown } | null;
+    const body = parseJson(new TextDecoder().decode(rawBody)) as { question?: unknown; documentId?: unknown } | null;
     const question = typeof body?.question === "string" ? body.question.trim() : "";
 
     if (!question) {
@@ -45,6 +45,10 @@ export async function POST(request: NextRequest) {
 
     if (!session) {
       return errorResponse("Upload and process a document before chatting.", 409);
+    }
+
+    if (body?.documentId !== session.document.id) {
+      return errorResponse("The document has changed. Reload it before asking a question.", 409);
     }
 
     const retryAfter = takeFromHourlyBudget("chat", MAX_QUESTIONS_PER_HOUR);
@@ -62,9 +66,13 @@ export async function POST(request: NextRequest) {
       relevantChunks.map((chunk) => [chunk.id, chunk.similarityScore]),
     );
 
-    const answer = await generateGroundedAnswer(question, relevantChunks);
+    const answer = await generateGroundedAnswer(question, relevantChunks, session.chunks.length);
 
-    return NextResponse.json(answer);
+    return NextResponse.json<ChatResponse>({
+      ...answer,
+      chunksUsed: relevantChunks.length,
+      totalChunks: session.chunks.length,
+    });
   } catch (error) {
     return handleRouteError(error, "Failed to answer question.");
   }

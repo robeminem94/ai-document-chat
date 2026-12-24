@@ -7,13 +7,29 @@ type CopyButtonProps = {
   className?: string;
 };
 
+/** navigator.clipboard only exists on HTTPS and localhost. */
+function copyWithSelection(text: string) {
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.append(textarea);
+  textarea.select();
+  const copied = document.execCommand("copy");
+  textarea.remove();
+  return copied;
+}
+
 export function CopyButton({ text, className = "" }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
 
   async function copyText() {
-    if (!navigator.clipboard) return;
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(text);
+    } else if (!copyWithSelection(text)) {
+      return;
+    }
 
-    await navigator.clipboard.writeText(text);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1400);
   }

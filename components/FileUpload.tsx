@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { removeStoredChats } from "@/lib/chatStorage";
+import { fetchProcessedDocument, resetProcessedDocument } from "@/lib/documentClient";
 import type { ProcessDocumentResponse } from "@/lib/types";
 
 import { UploadStatus } from "./UploadStatus";
@@ -19,8 +21,22 @@ export function FileUpload() {
   const [status, setStatus] = useState<UploadState>("idle");
   const [error, setError] = useState("");
   const [result, setResult] = useState<ProcessDocumentResponse | null>(null);
+  const [hasStoredDocument, setHasStoredDocument] = useState(false);
+  const processing = status === "processing";
+  const canChat = hasStoredDocument && !processing;
+
+  useEffect(() => {
+    // A document from an earlier visit can still be open on the server.
+    fetchProcessedDocument()
+      .then(({ document }) => {
+        if (document) setHasStoredDocument(true);
+      })
+      .catch(() => undefined);
+  }, []);
 
   function handleFileSelection(nextFile: File | null) {
+    if (processing) return;
+
     setError("");
     setResult(null);
 
@@ -67,6 +83,8 @@ export function FileUpload() {
         throw new Error(data.error ?? "Document processing failed.");
       }
 
+      removeStoredChats();
+      setHasStoredDocument(true);
       setResult(data as ProcessDocumentResponse);
       setStatus("complete");
     } catch (caughtError) {
@@ -76,7 +94,14 @@ export function FileUpload() {
   }
 
   async function resetDocument() {
-    await fetch("/api/chunks", { method: "DELETE" });
+    try {
+      await resetProcessedDocument();
+    } catch {
+      setError("The document could not be reset. Check the connection and try again.");
+      return;
+    }
+
+    setHasStoredDocument(false);
     setFile(null);
     setResult(null);
     setError("");
@@ -96,7 +121,9 @@ export function FileUpload() {
             event.preventDefault();
             handleFileSelection(event.dataTransfer.files.item(0));
           }}
-          className="flex cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed border-slate-300 bg-slate-50 px-6 py-12 text-center transition hover:border-indigo-300 hover:bg-indigo-50/40"
+          className={`flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-slate-300 bg-slate-50 px-6 py-12 text-center transition ${
+            processing ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:border-indigo-300 hover:bg-indigo-50/40"
+          }`}
         >
           <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-950 text-sm font-bold text-white">
             PDF
@@ -108,6 +135,7 @@ export function FileUpload() {
             type="file"
             accept=".pdf,.txt,application/pdf,text/plain"
             className="sr-only"
+            disabled={processing}
             onChange={(event) => handleFileSelection(event.target.files?.item(0) ?? null)}
           />
         </label>
@@ -133,16 +161,16 @@ export function FileUpload() {
           <button
             type="button"
             onClick={processDocument}
-            disabled={!file || status === "processing"}
+            disabled={!file || processing}
             className="inline-flex items-center justify-center rounded-full bg-slate-950 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300"
           >
-            {status === "processing" ? "Processing..." : "Process Document"}
+            {processing ? "Processing..." : "Process Document"}
           </button>
           <Link
             href="/chat"
-            aria-disabled={!result}
+            aria-disabled={!canChat}
             className={`inline-flex items-center justify-center rounded-full border px-5 py-3 text-sm font-semibold shadow-sm transition ${
-              result
+              canChat
                 ? "border-slate-300 bg-white text-slate-800 hover:border-slate-400"
                 : "pointer-events-none border-slate-200 bg-slate-100 text-slate-400"
             }`}
@@ -152,7 +180,8 @@ export function FileUpload() {
           <button
             type="button"
             onClick={resetDocument}
-            className="inline-flex items-center justify-center rounded-full border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-600 shadow-sm transition hover:border-slate-300 hover:text-slate-950"
+            disabled={processing}
+            className="inline-flex items-center justify-center rounded-full border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-600 shadow-sm transition hover:border-slate-300 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-60"
           >
             Reset document
           </button>
@@ -162,7 +191,7 @@ export function FileUpload() {
       <div className="space-y-6">
         <UploadStatus
           status={status}
-          fileName={file?.name}
+          fileName={result?.document.name ?? file?.name}
           chunkCount={result?.document.totalChunks}
           error={error}
         />
