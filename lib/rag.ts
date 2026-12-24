@@ -12,7 +12,7 @@ Rules:
 - Do not invent facts.
 - Do not use outside knowledge unless explicitly marked as general explanation.
 - Keep answers clear, useful, and written in simple language.
-- Include source snippets that support the answer.
+- Include source snippets that support the answer, copied word for word from the chunk content.
 - Use only chunk IDs from the provided chunks.
 - Confidence should be High only when the sources clearly answer the question.
 - Confidence should be Low when the answer is incomplete, uncertain, or unavailable.
@@ -25,8 +25,6 @@ Return valid JSON only in this exact shape:
   "sources": [
     {
       "chunkId": "",
-      "chunkIndex": 0,
-      "pageNumber": null,
       "snippet": "",
       "relevanceReason": ""
     }
@@ -90,16 +88,16 @@ function buildGroundedAnswerPrompt(question: string, relevantChunks: RetrievedCh
 
 function normalizeRAGAnswer(parsed: unknown, relevantChunks: RetrievedChunk[]): RAGAnswer {
   const value = isRecord(parsed) ? parsed : {};
-  const validChunkIds = new Set(relevantChunks.map((chunk) => chunk.id));
   const answer = typeof value.answer === "string" && value.answer.trim() ? value.answer.trim() : NOT_FOUND_ANSWER;
-  const unavailable = answer.includes(NOT_FOUND_ANSWER);
-  const sources = normalizeSources(value.sources, relevantChunks, validChunkIds, unavailable);
-  const confidence = normalizeConfidence(value.confidence, unavailable, sources.length);
+  const unavailable = answer === NOT_FOUND_ANSWER;
+  const partlyUnavailable = !unavailable && answer.includes(NOT_FOUND_ANSWER);
+  const { sources, verifiedCount } = normalizeSources(value.sources, relevantChunks, unavailable);
+  const confidence = normalizeConfidence(value.confidence, unavailable, partlyUnavailable, verifiedCount);
   const isFullySupportedBySources = unavailable
     ? false
     : typeof value.isFullySupportedBySources === "boolean"
-      ? value.isFullySupportedBySources && sources.length > 0
-      : sources.length > 0;
+      ? value.isFullySupportedBySources && verifiedCount > 0
+      : verifiedCount > 0;
 
   return {
     answer,
@@ -113,36 +111,64 @@ function normalizeRAGAnswer(parsed: unknown, relevantChunks: RetrievedChunk[]): 
 function normalizeSources(
   sources: unknown,
   relevantChunks: RetrievedChunk[],
-  validChunkIds: Set<string>,
   unavailable: boolean,
-): SourceSnippet[] {
-  if (unavailable || !Array.isArray(sources)) return [];
+): { sources: SourceSnippet[]; verifiedCount: number } {
+  const normalizedSources: SourceSnippet[] = [];
+  let verifiedCount = 0;
 
-  return sources
-    .filter(isRecord)
-    .filter((source) => typeof source.chunkId === "string" && validChunkIds.has(source.chunkId))
-    .slice(0, 5)
-    .map((source) => {
-      const chunk = relevantChunks.find((item) => item.id === source.chunkId);
+  if (unavailable || !Array.isArray(sources)) return { sources: normalizedSources, verifiedCount };
 
-      return {
-        chunkId: source.chunkId as string,
-        chunkIndex: typeof source.chunkIndex === "number" ? source.chunkIndex : (chunk?.chunkIndex ?? 0),
-        pageNumber: typeof source.pageNumber === "number" ? source.pageNumber : (chunk?.pageNumber ?? null),
-        snippet:
-          typeof source.snippet === "string" && source.snippet.trim()
-            ? source.snippet.trim().slice(0, 700)
-            : (chunk?.content.slice(0, 320) ?? ""),
-        relevanceReason:
-          typeof source.relevanceReason === "string" && source.relevanceReason.trim()
-            ? source.relevanceReason.trim().slice(0, 280)
-            : "This chunk was retrieved as relevant to the question.",
-      };
+  for (const source of sources.filter(isRecord)) {
+    const chunk = relevantChunks.find((item) => item.id === source.chunkId);
+
+    if (!chunk) continue;
+
+    // The model only points at a passage. Everything shown as document text comes from the stored chunk.
+    const quote = typeof source.snippet === "string" ? findQuoteInChunk(source.snippet, chunk.content) : null;
+
+    if (quote) verifiedCount += 1;
+
+    normalizedSources.push({
+      chunkId: chunk.id,
+      chunkIndex: chunk.chunkIndex,
+      pageNumber: chunk.pageNumber ?? null,
+      snippet: quote ?? chunk.content.slice(0, 320),
+      relevanceReason:
+        quote && typeof source.relevanceReason === "string" && source.relevanceReason.trim()
+          ? source.relevanceReason.trim().slice(0, 280)
+          : "This chunk was retrieved as relevant to the question.",
     });
+
+    if (normalizedSources.length === 5) break;
+  }
+
+  return { sources: normalizedSources, verifiedCount };
 }
 
-function normalizeConfidence(confidence: unknown, unavailable: boolean, sourceCount: number): ConfidenceLevel {
-  if (unavailable || sourceCount === 0) return "Low";
+function findQuoteInChunk(snippet: string, content: string) {
+  const words = snippet
+    .trim()
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, "")
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (words.length === 0) return null;
+
+  // Match word for word, but ignore differences in whitespace and line breaks.
+  const pattern = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+");
+  const match = new RegExp(pattern).exec(content);
+
+  return match ? match[0].slice(0, 700) : null;
+}
+
+function normalizeConfidence(
+  confidence: unknown,
+  unavailable: boolean,
+  partlyUnavailable: boolean,
+  verifiedCount: number,
+): ConfidenceLevel {
+  if (unavailable || verifiedCount === 0) return "Low";
+  if (partlyUnavailable && confidence === "High") return "Medium";
   if (confidence === "High" || confidence === "Medium" || confidence === "Low") return confidence;
   return "Medium";
 }
