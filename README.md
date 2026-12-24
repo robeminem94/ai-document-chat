@@ -87,6 +87,8 @@ Open the app:
 http://localhost:3000
 ```
 
+The development and production servers listen on `127.0.0.1` only. To reach the app from another device on a trusted network, pass another host, for example `npm run start -- -H 0.0.0.0`.
+
 Run validation checks:
 
 ```bash
