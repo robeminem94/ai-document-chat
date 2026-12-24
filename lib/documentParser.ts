@@ -1,4 +1,5 @@
 export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
+export const MAX_DOCUMENT_CHARACTERS = 2_000_000;
 
 const SUPPORTED_EXTENSIONS = new Set(["pdf", "txt"]);
 const SUPPORTED_MIME_TYPES = new Set([
@@ -44,10 +45,14 @@ export function validateDocumentFile(file: File) {
   }
 
   if (file.size > MAX_FILE_SIZE_BYTES) {
-    return `File is too large. The local demo limit is ${formatBytes(MAX_FILE_SIZE_BYTES)}.`;
+    return getFileTooLargeMessage();
   }
 
   return null;
+}
+
+export function getFileTooLargeMessage() {
+  return `File is too large. The local demo limit is ${formatBytes(MAX_FILE_SIZE_BYTES)}.`;
 }
 
 export async function extractTextFromDocument(file: File): Promise<ParsedDocument> {

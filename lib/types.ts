@@ -1,3 +1,5 @@
+export const MAX_QUESTION_LENGTH = 2000;
+
 export type ConfidenceLevel = "Low" | "Medium" | "High";
 
 export type DocumentChunk = {

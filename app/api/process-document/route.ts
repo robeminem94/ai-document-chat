@@ -1,18 +1,39 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
 import { chunkText } from "@/lib/chunkText";
-import { extractTextFromDocument, validateDocumentFile } from "@/lib/documentParser";
+import {
+  extractTextFromDocument,
+  getFileTooLargeMessage,
+  MAX_DOCUMENT_CHARACTERS,
+  MAX_FILE_SIZE_BYTES,
+  validateDocumentFile,
+} from "@/lib/documentParser";
 import { generateEmbeddings } from "@/lib/embeddings";
-import { isMissingOpenAIKeyError } from "@/lib/openai";
-import { getPublicChunks, setProcessedDocument } from "@/lib/storage";
+import { errorResponse, handleRouteError, isCrossSiteRequest, readBodyWithLimit } from "@/lib/http";
+import { takeFromHourlyBudget } from "@/lib/rateLimit";
+import { getSessionId, setSessionCookie } from "@/lib/session";
+import { getPublicChunks, saveDocumentSession } from "@/lib/storage";
 import type { DocumentChunk, ProcessedDocument } from "@/lib/types";
 
 export const runtime = "nodejs";
 
-export async function POST(request: Request) {
+// Room for the multipart boundaries and headers around the file itself.
+const MAX_BODY_BYTES = MAX_FILE_SIZE_BYTES + 64 * 1024;
+const MAX_UPLOADS_PER_HOUR = 30;
+
+export async function POST(request: NextRequest) {
   try {
-    const formData = await request.formData();
-    const file = formData.get("file");
+    if (isCrossSiteRequest(request)) {
+      return errorResponse("Cross-site requests are not allowed.", 403);
+    }
+
+    const rawBody = await readBodyWithLimit(request, MAX_BODY_BYTES);
+
+    if (!rawBody) {
+      return errorResponse(getFileTooLargeMessage(), 413);
+    }
+
+    const file = await parseUploadedFile(rawBody, request.headers.get("content-type") ?? "");
 
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "Upload a PDF or TXT file." }, { status: 400 });
@@ -24,13 +45,31 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: validationError }, { status: 400 });
     }
 
-    const parsedDocument = await extractTextFromDocument(file);
-    const text = parsedDocument.text.trim();
+    const retryAfter = takeFromHourlyBudget("upload", MAX_UPLOADS_PER_HOUR);
+
+    if (retryAfter !== null) {
+      return errorResponse("Too many uploads in the past hour. Try again later.", 429, {
+        "Retry-After": String(retryAfter),
+      });
+    }
+
+    const text = await readDocumentText(file);
+
+    if (text === null) {
+      return errorResponse("The file could not be read. Check that it is a valid PDF or TXT file.", 400);
+    }
 
     if (!text) {
       return NextResponse.json(
         { error: "No text could be extracted. Scanned PDFs may need OCR before upload." },
         { status: 400 },
+      );
+    }
+
+    if (text.length > MAX_DOCUMENT_CHARACTERS) {
+      return errorResponse(
+        `The document contains too much text. The local demo limit is ${MAX_DOCUMENT_CHARACTERS.toLocaleString("en-US")} characters.`,
+        400,
       );
     }
 
@@ -67,27 +106,40 @@ export async function POST(request: Request) {
       createdAt: now,
     }));
 
-    setProcessedDocument(document, chunks);
-
-    return NextResponse.json({
+    const { sessionId, session } = saveDocumentSession(getSessionId(request), document, chunks);
+    const response = NextResponse.json({
       document,
       textPreview: text.slice(0, 1400),
-      chunks: getPublicChunks(),
+      chunks: getPublicChunks(session),
     });
+
+    setSessionCookie(request, response, sessionId);
+
+    return response;
   } catch (error) {
     return handleRouteError(error, "Failed to process document.");
   }
 }
 
-function getFallbackType(fileName: string) {
-  return fileName.toLowerCase().endsWith(".pdf") ? "application/pdf" : "text/plain";
+async function parseUploadedFile(body: Uint8Array<ArrayBuffer>, contentType: string) {
+  try {
+    const formData = await new Response(body, { headers: { "Content-Type": contentType } }).formData();
+    return formData.get("file");
+  } catch {
+    return null;
+  }
 }
 
-function handleRouteError(error: unknown, fallbackMessage: string) {
-  if (isMissingOpenAIKeyError(error)) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+async function readDocumentText(file: File) {
+  try {
+    const parsedDocument = await extractTextFromDocument(file);
+    return parsedDocument.text.trim();
+  } catch (error) {
+    console.error("Failed to read document.", error);
+    return null;
   }
+}
 
-  const message = error instanceof Error ? error.message : fallbackMessage;
-  return NextResponse.json({ error: message }, { status: 500 });
+function getFallbackType(fileName: string) {
+  return fileName.toLowerCase().endsWith(".pdf") ? "application/pdf" : "text/plain";
 }

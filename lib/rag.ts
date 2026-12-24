@@ -148,7 +148,7 @@ function normalizeSources(
 function findQuoteInChunk(snippet: string, content: string) {
   const words = snippet
     .trim()
-    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, "")
+    .replace(/^(?:["'“”‘’…]|\.{3})+|(?:["'“”‘’…]|\.{3})+$/g, "")
     .split(/\s+/)
     .filter(Boolean);
 
