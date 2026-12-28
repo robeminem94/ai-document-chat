@@ -1,65 +1,76 @@
 import type { DocumentChunk, ProcessedDocument, PublicDocumentChunk } from "./types";
 
-type DocumentStore = {
-  document: ProcessedDocument | null;
+export type DocumentSession = {
+  document: ProcessedDocument;
   chunks: DocumentChunk[];
   lastSimilarityScores: Record<string, number>;
+  lastUsedAt: number;
 };
+
+const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
+const MAX_SESSIONS = 50;
 
 const globalForStore = globalThis as typeof globalThis & {
-  __aiDocumentChatStore?: DocumentStore;
+  __aiDocumentChatSessions?: Map<string, DocumentSession>;
 };
 
-function getStore() {
-  if (!globalForStore.__aiDocumentChatStore) {
-    globalForStore.__aiDocumentChatStore = {
-      document: null,
-      chunks: [],
-      lastSimilarityScores: {},
-    };
+// Every browser session has its own document, so visitors cannot reach each other's uploads.
+function getSessions() {
+  globalForStore.__aiDocumentChatSessions ??= new Map();
+
+  const sessions = globalForStore.__aiDocumentChatSessions;
+  const oldestAllowed = Date.now() - SESSION_TTL_MS;
+
+  for (const [sessionId, session] of sessions) {
+    if (session.lastUsedAt < oldestAllowed) sessions.delete(sessionId);
   }
 
-  return globalForStore.__aiDocumentChatStore;
+  return sessions;
 }
 
-export function setProcessedDocument(document: ProcessedDocument, chunks: DocumentChunk[]) {
-  const store = getStore();
+export function getDocumentSession(sessionId: string | undefined) {
+  if (!sessionId) return null;
 
-  store.document = document;
-  store.chunks = chunks;
-  store.lastSimilarityScores = {};
+  const session = getSessions().get(sessionId);
+
+  if (!session) return null;
+
+  session.lastUsedAt = Date.now();
+  return session;
 }
 
-export function getProcessedDocument() {
-  return getStore().document;
+export function saveDocumentSession(
+  currentSessionId: string | undefined,
+  document: ProcessedDocument,
+  chunks: DocumentChunk[],
+) {
+  const sessions = getSessions();
+  // Only continue a session that this server created. Never adopt an ID sent by the client.
+  const sessionId = currentSessionId && sessions.has(currentSessionId) ? currentSessionId : crypto.randomUUID();
+  const session: DocumentSession = { document, chunks, lastSimilarityScores: {}, lastUsedAt: Date.now() };
+
+  sessions.set(sessionId, session);
+
+  if (sessions.size > MAX_SESSIONS) {
+    const [oldestSessionId] = [...sessions].sort(([, a], [, b]) => a.lastUsedAt - b.lastUsedAt)[0];
+    sessions.delete(oldestSessionId);
+  }
+
+  return { sessionId, session };
 }
 
-export function getStoredChunks() {
-  return getStore().chunks;
+export function deleteDocumentSession(sessionId: string | undefined) {
+  if (sessionId) getSessions().delete(sessionId);
 }
 
-export function getPublicChunks(): PublicDocumentChunk[] {
-  const store = getStore();
-
-  return store.chunks.map((chunk) => ({
+export function getPublicChunks(session: DocumentSession): PublicDocumentChunk[] {
+  return session.chunks.map((chunk) => ({
     id: chunk.id,
     documentName: chunk.documentName,
     pageNumber: chunk.pageNumber,
     chunkIndex: chunk.chunkIndex,
     content: chunk.content,
     createdAt: chunk.createdAt,
-    similarityScore: store.lastSimilarityScores[chunk.id] ?? null,
+    similarityScore: session.lastSimilarityScores[chunk.id] ?? null,
   }));
-}
-
-export function setSimilarityScores(scores: Record<string, number>) {
-  getStore().lastSimilarityScores = scores;
-}
-
-export function clearDocumentStore() {
-  const store = getStore();
-
-  store.document = null;
-  store.chunks = [];
-  store.lastSimilarityScores = {};
 }

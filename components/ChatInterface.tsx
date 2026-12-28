@@ -3,17 +3,25 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
 
-import type { ChatMessage as ChatMessageType, ChunksResponse, ProcessedDocument, RAGAnswer } from "@/lib/types";
+import { getChatStorageKey, removeStoredChats } from "@/lib/chatStorage";
+import { createId } from "@/lib/createId";
+import { fetchProcessedDocument, resetProcessedDocument } from "@/lib/documentClient";
+import {
+  MAX_QUESTION_LENGTH,
+  type ChatMessage as ChatMessageType,
+  type ChatResponse,
+  type ProcessedDocument,
+} from "@/lib/types";
 
 import { ChatMessage } from "./ChatMessage";
 import { EmptyState } from "./EmptyState";
+import { LoadError } from "./LoadError";
 
 const suggestedQuestions = [
   "Summarize this document in simple language.",
   "What are the most important points?",
   "Are there any risks or warnings?",
   "What actions should I take based on this document?",
-  "Which part of the document supports this answer?",
 ];
 
 export function ChatInterface() {
@@ -23,46 +31,53 @@ export function ChatInterface() {
   const [question, setQuestion] = useState("");
   const [loadingDocument, setLoadingDocument] = useState(true);
   const [answering, setAnswering] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    async function loadDocument() {
-      try {
-        const response = await fetch("/api/chunks");
-        const data = (await response.json()) as ChunksResponse;
-        setDocumentInfo(data.document);
-      } finally {
-        setLoadingDocument(false);
-      }
-    }
-
     void loadDocument();
   }, []);
 
   useEffect(() => {
     if (!documentInfo?.id) return;
 
-    const savedMessages = window.localStorage.getItem(getStorageKey(documentInfo.id));
+    const savedMessages = window.localStorage.getItem(getChatStorageKey(documentInfo.id));
     setMessages(savedMessages ? (JSON.parse(savedMessages) as ChatMessageType[]) : []);
   }, [documentInfo?.id]);
 
   useEffect(() => {
     if (!documentInfo?.id || loadingDocument) return;
 
-    window.localStorage.setItem(getStorageKey(documentInfo.id), JSON.stringify(messages));
+    window.localStorage.setItem(getChatStorageKey(documentInfo.id), JSON.stringify(messages));
   }, [documentInfo?.id, loadingDocument, messages]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [answering, messages]);
 
+  async function loadDocument() {
+    try {
+      const { document } = await fetchProcessedDocument();
+      removeStoredChats(document?.id);
+      setDocumentInfo(document);
+      setError("");
+      return document;
+    } catch {
+      setError("The document could not be loaded. Check the connection and try again.");
+      return null;
+    } finally {
+      setLoadingDocument(false);
+    }
+  }
+
   async function askQuestion(questionOverride?: string) {
     const trimmedQuestion = (questionOverride ?? question).trim();
 
-    if (!trimmedQuestion || answering) return;
+    if (!trimmedQuestion || answering || !documentInfo) return;
 
     const userMessage = createMessage("user", trimmedQuestion);
     setMessages((currentMessages) => [...currentMessages, userMessage]);
     setQuestion("");
+    setError("");
     setAnswering(true);
 
     try {
@@ -71,17 +86,29 @@ export function ChatInterface() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ question: trimmedQuestion }),
+        body: JSON.stringify({ question: trimmedQuestion, documentId: documentInfo.id }),
       });
-      const data = (await response.json().catch(() => ({}))) as Partial<RAGAnswer> & { error?: string };
+      const data = (await response.json().catch(() => ({}))) as Partial<ChatResponse> & { error?: string };
+
+      if (response.status === 409) {
+        // The document was replaced or removed elsewhere, for example in another tab.
+        setMessages((currentMessages) => currentMessages.filter((message) => message.id !== userMessage.id));
+        setQuestion(trimmedQuestion);
+
+        if (await loadDocument()) {
+          setError("The document has changed since you opened this chat. Check the document name and ask again.");
+        }
+
+        return;
+      }
 
       if (!response.ok) {
         throw new Error(data.error ?? "The assistant could not answer this question.");
       }
 
-      const answer = data as RAGAnswer;
+      const answer = data as ChatResponse;
       const assistantMessage: ChatMessageType = {
-        id: crypto.randomUUID(),
+        id: createId(),
         role: "assistant",
         content: answer.answer,
         createdAt: new Date().toISOString(),
@@ -89,6 +116,8 @@ export function ChatInterface() {
         isFullySupportedBySources: answer.isFullySupportedBySources,
         sources: answer.sources,
         followUpQuestions: answer.followUpQuestions,
+        chunksUsed: answer.chunksUsed,
+        totalChunks: answer.totalChunks,
       };
 
       setMessages((currentMessages) => [...currentMessages, assistantMessage]);
@@ -96,7 +125,7 @@ export function ChatInterface() {
       setMessages((currentMessages) => [
         ...currentMessages,
         {
-          id: crypto.randomUUID(),
+          id: createId(),
           role: "assistant",
           content: caughtError instanceof Error ? caughtError.message : "The assistant could not answer this question.",
           createdAt: new Date().toISOString(),
@@ -120,18 +149,27 @@ export function ChatInterface() {
     setMessages([]);
 
     if (documentInfo?.id) {
-      window.localStorage.removeItem(getStorageKey(documentInfo.id));
+      window.localStorage.removeItem(getChatStorageKey(documentInfo.id));
     }
   }
 
   async function resetDocument() {
-    await fetch("/api/chunks", { method: "DELETE" });
-    setDocumentInfo(null);
-    setMessages([]);
+    try {
+      await resetProcessedDocument();
+      setDocumentInfo(null);
+      setMessages([]);
+      setError("");
+    } catch {
+      setError("The document could not be reset. Check the connection and try again.");
+    }
   }
 
   if (loadingDocument) {
     return <div className="rounded-3xl border border-slate-200 bg-white p-8 shadow-sm">Loading document context...</div>;
+  }
+
+  if (!documentInfo && error) {
+    return <LoadError message={error} onRetry={() => void loadDocument()} />;
   }
 
   if (!documentInfo) {
@@ -176,6 +214,12 @@ export function ChatInterface() {
         </div>
       </div>
 
+      {error ? (
+        <p role="alert" className="border-b border-slate-200 bg-rose-50 px-5 py-3 text-sm text-rose-700">
+          {error}
+        </p>
+      ) : null}
+
       <div className="grid min-h-[650px] lg:grid-cols-[1fr_310px]">
         <div className="flex min-h-[650px] flex-col">
           <div className="flex-1 space-y-5 overflow-y-auto p-5">
@@ -211,6 +255,7 @@ export function ChatInterface() {
                 value={question}
                 onChange={(event) => setQuestion(event.target.value)}
                 rows={2}
+                maxLength={MAX_QUESTION_LENGTH}
                 placeholder="Ask a question about the uploaded document..."
                 className="min-h-16 flex-1 resize-none rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-300 focus:ring-4 focus:ring-indigo-100"
               />
@@ -254,13 +299,9 @@ export function ChatInterface() {
 
 function createMessage(role: ChatMessageType["role"], content: string): ChatMessageType {
   return {
-    id: crypto.randomUUID(),
+    id: createId(),
     role,
     content,
     createdAt: new Date().toISOString(),
   };
-}
-
-function getStorageKey(documentId: string) {
-  return `ai-document-chat:${documentId}:messages`;
 }

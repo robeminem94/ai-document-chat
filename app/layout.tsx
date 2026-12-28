@@ -22,19 +22,19 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
       <body>
         <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,_#e0e7ff,_transparent_34%),linear-gradient(180deg,_#f8fafc_0%,_#eef2ff_45%,_#f8fafc_100%)]">
           <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/80 backdrop-blur-xl">
-            <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-y-3 px-4 py-4 sm:px-6 lg:px-8">
               <Link href="/" className="flex items-center gap-3 font-semibold text-slate-950">
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-950 text-sm font-bold text-white shadow-soft">
                   AI
                 </span>
                 <span>Document Chat</span>
               </Link>
-              <nav className="hidden items-center gap-1 rounded-full border border-slate-200 bg-white p-1 text-sm text-slate-600 shadow-sm md:flex">
+              <nav className="order-last flex w-full items-center gap-1 overflow-x-auto rounded-full border border-slate-200 bg-white p-1 text-sm text-slate-600 shadow-sm md:order-none md:w-auto">
                 {navItems.map((item) => (
                   <Link
                     key={item.href}
                     href={item.href}
-                    className="rounded-full px-4 py-2 transition hover:bg-slate-100 hover:text-slate-950"
+                    className="flex min-h-10 flex-1 items-center justify-center whitespace-nowrap rounded-full px-2 py-2 transition hover:bg-slate-100 hover:text-slate-950 sm:px-4"
                   >
                     {item.label}
                   </Link>

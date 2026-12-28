@@ -1,3 +1,5 @@
+export const MAX_QUESTION_LENGTH = 2000;
+
 export type ConfidenceLevel = "Low" | "Medium" | "High";
 
 export type DocumentChunk = {
@@ -40,6 +42,8 @@ export type ChatMessage = {
   confidence?: ConfidenceLevel;
   isFullySupportedBySources?: boolean;
   followUpQuestions?: string[];
+  chunksUsed?: number;
+  totalChunks?: number;
 };
 
 export type RAGAnswer = {
@@ -48,6 +52,11 @@ export type RAGAnswer = {
   isFullySupportedBySources: boolean;
   sources: SourceSnippet[];
   followUpQuestions: string[];
+};
+
+export type ChatResponse = RAGAnswer & {
+  chunksUsed: number;
+  totalChunks: number;
 };
 
 export type RetrievedChunk = DocumentChunk & {

@@ -87,6 +87,8 @@ Open the app:
 http://localhost:3000
 ```
 
+The development and production servers listen on `127.0.0.1` only. To reach the app from another device on a trusted network, pass another host, for example `npm run start -- -H 0.0.0.0`.
+
 Run validation checks:
 
 ```bash
@@ -120,7 +122,6 @@ Upload a contract, policy, report, manual, or lecture note and ask questions suc
 - What are the most important points?
 - Are there any risks or warnings?
 - What actions should I take based on this document?
-- Which part of the document supports this answer?
 
 ## Why This Project Matters
 
@@ -165,6 +166,15 @@ Many AI chatbots can answer confidently without showing where the answer came fr
 ## Security Notes
 
 Version 1 is designed as a local portfolio demo. Production usage should include authentication, secure file storage, rate limiting, privacy controls, audit logging, abuse protection, and a persistent vector database.
+
+Version 1 does include some basic protection:
+
+- Every browser session has its own document, kept under a random ID in an HttpOnly cookie and removed after two hours without use
+- Uploads are limited to 10MB, 2,000,000 characters of text, and 30 files per hour for the whole server
+- Questions are limited to 2,000 characters and 200 per hour for the whole server
+- Requests from other websites are refused, and OpenAI errors are only written to the server log
+
+These limits are held in the memory of one server process. Also set a spend limit on the OpenAI project itself.
 
 Do not upload sensitive private documents to hosted deployments unless appropriate security and privacy controls are implemented.
 

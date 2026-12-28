@@ -3,7 +3,7 @@ import Link from "next/link";
 const workflow = [
   {
     title: "Upload a document",
-    description: "Add a PDF or text file directly from your machine. Files are processed locally by the app server.",
+    description: "Add a PDF or text file directly from your machine. The app server extracts the text and uses OpenAI for embeddings and answers.",
   },
   {
     title: "Split into chunks",

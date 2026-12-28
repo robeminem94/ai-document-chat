@@ -46,6 +46,11 @@ export function ChatMessage({ message, documentName, onFollowUpClick }: ChatMess
 
       <p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-slate-800">{message.content}</p>
       <p className="mt-3 text-xs text-slate-400">{formatTime(message.createdAt)}</p>
+      {message.chunksUsed && message.totalChunks && message.chunksUsed < message.totalChunks ? (
+        <p className="mt-2 text-xs text-slate-500">
+          Based on the {message.chunksUsed} most relevant of {message.totalChunks} chunks, not on the whole document.
+        </p>
+      ) : null}
 
       {message.sources && message.sources.length > 0 ? (
         <div className="mt-6 space-y-3">
